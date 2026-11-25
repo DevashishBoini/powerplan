@@ -1,1 +1,71 @@
-<!doctype html><title>PowerPlan</title><h1>🪔 PowerPlan</h1>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PowerPlan — festive order desk</title>
+<style>
+:root{--saffron:#e8730c;--maroon:#7a1f2b;--cream:#fff8ec;--green:#2e8b57;--amber:#e0a100;--red:#c62828}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--cream);color:#2b1d14}
+header{background:linear-gradient(90deg,var(--maroon),var(--saffron));color:#fff;padding:14px 20px}
+header h1{margin:0;font-size:22px}.chips{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:rgba(255,255,255,.2);border-radius:99px;padding:3px 12px;font-size:13px}
+.chip.on{background:#fff;color:var(--red);font-weight:700}
+main{max-width:980px;margin:16px auto;padding:0 14px;display:grid;gap:16px}
+.card{background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.bar{background:#eee;border-radius:6px;height:16px;overflow:hidden;margin:4px 0 10px}
+.bar>i{display:block;height:100%}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+textarea{width:100%;min-height:54px;padding:8px;border:1px solid #ccc;border-radius:8px}
+button{background:var(--saffron);color:#fff;border:0;border-radius:8px;padding:7px 14px;cursor:pointer}
+button.alt{background:var(--maroon)}button.rec{background:var(--red)}
+.badge{padding:2px 10px;border-radius:99px;color:#fff;font-size:12px;text-transform:uppercase}
+.confirmed{background:var(--green)}.at_risk{background:var(--red)}.waitlisted{background:#6b6b6b}
+.order{border-left:5px solid #ddd}.order.at_risk{border-color:var(--red)}.order.confirmed{border-color:var(--green)}
+small,details{color:#666}audio{height:30px}.tally{font-size:13px}
+</style></head><body>
+<header><h1>🪔 PowerPlan <small style="color:#ffe">— <span id="vendor"></span></small></h1>
+<div class="chips" id="chips"></div></header>
+<main>
+ <section class="card"><b>New order</b>
+  <div class="row" style="margin:8px 0"><input type="file" id="file" accept="audio/*">
+   <button id="upload">Upload voice note</button><button id="rec" class="rec">● Record</button><span id="status"></span></div>
+  <textarea id="text" placeholder="…or type: Sharma ji ke liye 2 kilo kaju katli, Friday shaam 6 baje tak chahiye"></textarea>
+  <div style="margin-top:6px"><button id="send">Add text order</button></div></section>
+ <section class="card"><b>Capacity by day</b><div id="days"><small>No orders yet</small></div></section>
+ <section class="card"><b>A/B: delay message tone</b> <span class="tally" id="ab"></span></section>
+ <section id="orders"></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), api=(u,o)=>fetch(u,o).then(r=>r.ok?r.json():r.json().then(e=>{throw new Error(e.detail||r.status)}));
+const replies={}; let rec,chunks=[];
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function flags(){const f=await api('/api/flags');$('vendor').textContent=f.vendor;
+ $('chips').innerHTML=`<span class="chip ${f.waitlist_mode?'on':''}">Waitlist mode ${f.waitlist_mode?'ON':'OFF'}</span>
+ <span class="chip">Capacity ${f.daily_capacity}/day</span><span class="chip">Cutoff ${esc(f.order_cutoff_time)}</span>
+ <span class="chip">Flags: ${esc(f.source)}</span>`}
+async function board(){const b=await api('/api/board');
+ $('days').innerHTML=b.days.map(d=>{const c=d.pct>100?'var(--red)':d.pct>=80?'var(--amber)':'var(--green)';
+  return `<div>${esc(d.date)} — ${d.load}/${d.capacity} units (${d.pct}%)<div class="bar"><i style="width:${Math.min(d.pct,100)}%;background:${c}"></i></div></div>`}).join('')||'<small>No orders yet</small>';
+ if(document.activeElement?.tagName==='TEXTAREA')return;
+ $('orders').innerHTML=b.orders.map(o=>{const r=replies[o.id];
+  return `<div class="card order ${o.status}" style="margin-bottom:10px"><div class="row"><b>#${o.id} ${esc(o.customer_name)}</b>
+  <span class="badge ${o.status}">${o.status.replace('_',' ')}</span><small>${esc(o.due_date)} ${esc(o.due_time||'')} · ${o.units} units · ${esc(o.customer_language)}</small></div>
+  <div>${o.items.map(i=>`${esc(i.qty)} ${esc(i.unit)} ${esc(i.name)}`).join(', ')}</div>
+  <details><summary>Transcript</summary>${esc(o.transcript)}</details>
+  <div class="row" style="margin-top:6px"><button onclick="notify(${o.id})">Notify customer</button>
+  ${o.status==='at_risk'?`<button class="alt" onclick="accept(${o.id})">Customer accepted${o.accepted?' ✓':''}</button>`:''}</div>
+  ${r?`<div style="margin-top:6px"><i>${esc(r.text_local)}</i><br><small>${esc(r.text_en)} ${r.variant?'· variant: '+esc(r.variant):''}</small>
+  ${r.audio_url?`<br><audio controls src="${r.audio_url}?t=${Date.now()}"></audio>`:'<br><small>(voice replies off for this customer)</small>'}</div>`:''}</div>`}).join('');
+ const e=await api('/api/experiments');
+ $('ab').innerHTML=Object.entries(e).map(([k,v])=>`${esc(k)}: ${v.accepted}/${v.sent} accepted`).join(' · ')||'<small>no data yet</small>'}
+async function notify(id){try{replies[id]=await api(`/api/orders/${id}/notify`,{method:'POST'});board()}catch(e){alert(e.message)}}
+async function accept(id){await api(`/api/orders/${id}/accept`,{method:'POST'});board()}
+$('send').onclick=async()=>{const t=$('text').value.trim();if(!t)return;$('status').textContent='extracting…';
+ try{await api('/api/text-order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})});$('text').value='';$('status').textContent=''}catch(e){$('status').textContent=e.message}board()};
+async function upload(blob,name){$('status').textContent='transcribing…';const fd=new FormData();fd.append('file',blob,name);
+ try{await api('/api/voice-order',{method:'POST',body:fd});$('status').textContent=''}catch(e){$('status').textContent=e.message}board()}
+$('upload').onclick=()=>{const f=$('file').files[0];f?upload(f,f.name):$('status').textContent='choose a file first'};
+$('rec').onclick=async()=>{if(rec&&rec.state==='recording'){rec.stop();return}
+ const s=await navigator.mediaDevices.getUserMedia({audio:true});rec=new MediaRecorder(s);chunks=[];
+ rec.ondataavailable=e=>chunks.push(e.data);rec.onstop=()=>{s.getTracks().forEach(t=>t.stop());$('rec').textContent='● Record';upload(new Blob(chunks,{type:rec.mimeType}),'note.webm')};
+ rec.start();$('rec').textContent='■ Stop'};
+const tick=()=>Promise.all([flags(),board()]).catch(console.error);tick();setInterval(tick,2000);
+</script></body></html>
