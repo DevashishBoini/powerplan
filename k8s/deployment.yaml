@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: powerplan
+  labels: {app: powerplan}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: powerplan}
+  template:
+    metadata:
+      labels: {app: powerplan}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /metrics
+        prometheus.io/port: "8000"
+    spec:
+      containers:
+        - name: powerplan
+          image: powerplan:dev
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8000}]
+          env:
+            - {name: VENDOR_ID, value: sharma-sweets}
+            - {name: DB_PATH, value: /tmp/powerplan.db}
+            - name: SARVAM_API_KEY
+              valueFrom: {secretKeyRef: {name: powerplan-secrets, key: SARVAM_API_KEY}}
+            - name: FLAGSMITH_ENV_KEY
+              valueFrom: {secretKeyRef: {name: powerplan-secrets, key: FLAGSMITH_ENV_KEY}}
+          # Deliberately low limits so the Diwali-eve surge is visible.
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8000}
+            initialDelaySeconds: 3
+            periodSeconds: 5
