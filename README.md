@@ -86,7 +86,7 @@ Use `SURGE_DELAY_MS` on the deployment to amplify latency. Surge traffic sends `
 6. Recap: three tools, one loop.
 
 ## Status & limitations
-Be honest with judges: see `docs/PLAN.md` for the full plan.
+Be honest with judges: see `docs/PLAN.md` for the full plan, `docs/NUDGEBEE.md` for the surge runbook. Run tests with `pip install -r requirements-dev.txt && pytest`.
 - Sarvam endpoint shapes follow the docs at time of writing and are isolated in `app/sarvam.py`; verify against a real key.
 - The NudgeBee runbook wiring is configured in its console, not in this repo. If automation isn't possible, NudgeBee detects/explains and a human runs the steps.
 - Next: WhatsApp Business API, real inventory, multi-vendor.
